@@ -1,117 +1,105 @@
-# import the necessary modules and libraries
-import json, unittest, datetime
+import json
+import unittest
+from datetime import datetime, timezone
 
-#UTF-8  handles it perfectly
-with open("./data-1.json","r", encoding="utf-8") as f:
-    jsonData1 = json.load(f)
 
-with open("./data-2.json","r", encoding="utf-8") as f:
-    jsonData2 = json.load(f)
+# ---------- Helpers ----------
 
-with open("./data-result.json","r", encoding="utf-8") as f:
-    jsonExpectedResult = json.load(f)
-# convert json data from format 1 to the expected format
-def convertFromFormat1 (jsonObject):
+def load_json(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
 
-    # IMPLEMENT: Conversion From Type 1
-    locationParts = jsonObject["location"].split("/")
-    #create a new dictionary for the unified format
-    result= {
-        'deviceID': jsonObject['deviceID'],
-        'deviceType': jsonObject['deviceType'],
-        'timestamp': jsonObject['timestamp'],
-        'location': {
-            'country': locationParts[0],  #extract the country from the location string
-            'city': locationParts[1],    #extract the city from the location string
-            'area': locationParts[2],   #extract the area from the location string
-            'factory': locationParts[3],    #extract the factory from the location string
-            'section': locationParts[4]  #extract the section from the location string
-        },
-        'data': {
-            'status': jsonObject['operationStatus'], #copy the operationStatus to status
-            'temperature': jsonObject['temp'] #copy the temp to temperature
-        }
-        
+
+def iso_to_millis(iso_str):
+    dt = datetime.strptime(iso_str, '%Y-%m-%dT%H:%M:%S.%fZ')
+    dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
+def parse_location(location_str):
+    parts = location_str.split('/')
+    if len(parts) != 5:
+        raise ValueError("Invalid location format")
+
+    return {
+        'country': parts[0],
+        'city': parts[1],
+        'area': parts[2],
+        'factory': parts[3],
+        'section': parts[4]
     }
-    return result
 
-    
 
-# convert json data from format 2 to the expected format
-def convertFromFormat2 (jsonObject):
-
-    # IMPLEMENT: Conversion From Type 1
-    # convert the ISO 8601 timestamp to milliseconds since epoch
-    data = datetime.datetime.strptime(
-        jsonObject['timestamp'],
-        '%Y-%m-%dT%H:%M:%S.%fZ'
-        ).replace(tzinfo=datetime.timezone.utc)
-
-    timestamp = int(data.timestamp() * 1000)
-
-    #create a new dictionary for the unified format
-    result={
-        'deviceID': jsonObject['device']['id'], 
-        'deviceType': jsonObject['device']['type'], 
-        'timestamp': timestamp, 
-        'location': {
-            'country': jsonObject['country'], #copy the country
-            'city': jsonObject['city'], #copy the city
-            'area': jsonObject['area'], #copy the area
-            'factory': jsonObject['factory'], #copy the factory
-            'section': jsonObject['section'] #copy the section
-        },
+def build_result(deviceID, deviceType, timestamp, location, status, temperature):
+    return {
+        'deviceID': deviceID,
+        'deviceType': deviceType,
+        'timestamp': timestamp,
+        'location': location,
         'data': {
-            'status': jsonObject['data']['status'],                 #fixed
-            'temperature': jsonObject['data']['temperature']        #fixed
+            'status': status,
+            'temperature': temperature
         }
     }
-    return result
 
 
-def main (jsonObject):
+# ---------- Converters ----------
 
-    result = {}
+def convertFromFormat1(jsonObject):
+    location = parse_location(jsonObject['location'])
 
-    if (jsonObject.get('device') == None):
-        result = convertFromFormat1(jsonObject)
-    else:
-        result = convertFromFormat2(jsonObject)
+    return build_result(
+        deviceID=jsonObject['deviceID'],
+        deviceType=jsonObject['deviceType'],
+        timestamp=jsonObject['timestamp'],
+        location=location,
+        status=jsonObject['operationStatus'],
+        temperature=jsonObject['temp']
+    )
 
-    return result
+
+def convertFromFormat2(jsonObject):
+    timestamp = iso_to_millis(jsonObject['timestamp'])
+
+    location = {
+        'country': jsonObject['country'],
+        'city': jsonObject['city'],
+        'area': jsonObject['area'],
+        'factory': jsonObject['factory'],
+        'section': jsonObject['section']
+    }
+
+    return build_result(
+        deviceID=jsonObject['device']['id'],
+        deviceType=jsonObject['device']['type'],
+        timestamp=timestamp,
+        location=location,
+        status=jsonObject['data']['status'],
+        temperature=jsonObject['data']['temperature']
+    )
 
 
-# Test cases using unittest module
+def main(jsonObject):
+    if 'device' in jsonObject:
+        return convertFromFormat2(jsonObject)
+    return convertFromFormat1(jsonObject)
+
+
+# ---------- Tests ----------
+
+jsonData1 = load_json("./data-1.json")
+jsonData2 = load_json("./data-2.json")
+jsonExpectedResult = load_json("./data-result.json")
+
+
 class TestSolution(unittest.TestCase):
 
-    # Sanity test to ensure the expected result is as intended
-    # converts json data to python objects usnig json.loads and json.dumps
-    def test_sanity(self):
-
-        result = json.loads(json.dumps(jsonExpectedResult))
-        self.assertEqual(
-            result,
-            jsonExpectedResult
-        )
-
     def test_dataType1(self):
-
-        result = main (jsonData1)
-        self.assertEqual(
-            result,
-            jsonExpectedResult,
-            'Converting from Type 1 failed'
-        )
+        self.assertEqual(main(jsonData1), jsonExpectedResult)
 
     def test_dataType2(self):
+        self.assertEqual(main(jsonData2), jsonExpectedResult)
 
-        result = main (jsonData2)
-        self.assertEqual(
-            result,
-            jsonExpectedResult,
-            'Converting from Type 2 failed'
-        )
 
 if __name__ == '__main__':
-    # run the tests
     unittest.main()
